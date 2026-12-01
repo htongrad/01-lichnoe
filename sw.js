@@ -1,6 +1,6 @@
 'use strict';
 const prefix = '01-lichnoe-';
-const cacheName = prefix + '0.1.0';
+const cacheName = prefix + '0.1.1';
 const root = new URL('./', self.location);
 const assets = [
   './', './index.html', './style.css', './app.js', './manifest.webmanifest', './icon.svg',
