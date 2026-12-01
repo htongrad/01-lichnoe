@@ -61,38 +61,41 @@
   }
 
   async function mirrorDrive(api, data, state, save) {
-    const snapshot = JSON.stringify({format:1,panel:label,events:data.events,notes:data.notes}, null, 2) + '\n';
-    if (state.backupReady) {
-      const response = await api(upload + '/' + encodeURIComponent(state.fileId) + '?uploadType=media', {
-        method:'PATCH', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:snapshot
-      }, [404]);
-      if (response.status !== 404) return;
-      delete state.fileId;
-      state.backupReady = false;
-      save();
-    }
-    if (!state.fileId) {
+    const contents = {format:1,panel:label,events:data.events,notes:data.notes};
+    const bytes = new TextEncoder().encode(JSON.stringify(contents));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const signature = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+
+    let pending = state.pendingBackup;
+    if (!pending || pending.signature !== signature) {
       const response = await api(drive + '/generateIds?count=1&space=drive');
-      state.fileId = (await response.json()).ids[0];
-      if (!state.fileId) throw new Error('Google Диск не выдал идентификатор файла.');
+      const [id] = (await response.json()).ids;
+      if (!id) throw new Error('Google Диск не выдал идентификатор файла.');
+      pending = {id,createdAt:new Date().toISOString(),signature};
+      state.pendingBackup = pending;
       save();
     }
 
+    const filenameDate = pending.createdAt.replaceAll(':', '-');
+    const snapshot = JSON.stringify({...contents,createdAt:pending.createdAt}, null, 2) + '\n';
+    const metadata = {
+      id:pending.id,
+      name:label + '-' + filenameDate + '.json',
+      mimeType:'application/json',
+      parents:[state.folder.id]
+    };
     const boundary = 'panel_' + crypto.randomUUID();
-    const metadata = {id:state.fileId, name:'01-lichnoe.json', mimeType:'application/json', parents:[state.folder.id]};
-    const response = await api(upload + '?uploadType=multipart', {
+    // A conflict on the same generated ID means the previous upload succeeded.
+    await api(upload + '?uploadType=multipart', {
       method:'POST',
       headers:{'Content-Type':'multipart/related; boundary=' + boundary},
       body:'--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
         JSON.stringify(metadata) + '\r\n--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
         snapshot + '\r\n--' + boundary + '--\r\n'
     }, [409]);
-    if (response.status === 409) {
-      await api(upload + '/' + encodeURIComponent(state.fileId) + '?uploadType=media', {
-        method:'PATCH', headers:{'Content-Type':'application/json; charset=UTF-8'}, body:snapshot
-      });
-    }
-    state.backupReady = true;
+    delete state.pendingBackup;
+    delete state.fileId;
+    delete state.backupReady;
     save();
   }
 

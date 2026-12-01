@@ -289,7 +289,7 @@
       };
       if (navigator.locks) await navigator.locks.request(settingsKey, work);
       else await work();
-      hint = 'Календарь и копия на Диске обновлены.';
+      hint = 'Календарь обновлён. На Диске сохранена новая копия.';
     } catch (error) {
       hint = error?.message ? 'Синхронизация прервана. ' + error.message : 'Синхронизация прервана. Повторите её.';
       if (automatic && !dialog.open) window.dispatchEvent(new CustomEvent('panel-google-error'));
